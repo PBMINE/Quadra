@@ -1,12 +1,12 @@
 use super::launch_request::StudioTarget;
-use super::runners::{Runner, SYSTEM_RUNNER};
+use super::runners::Runner;
 use super::web_window::{RunningWebWindow, WebWindow};
 use super::{
     cpu_limit, fast_flags, gpus, live_log, mods, paths, prefix, release_channel, roblox, telemetry,
 };
 use crate::state::{
-    AppState, Client, CommandKey, PresentationMode, QUADRA_RUNNER, Renderer, Session, SwapInterval,
-    TitleBar, USE_MONITOR_REFRESH_RATE,
+    AppState, Client, CommandKey, PresentationMode, Renderer, Session, SwapInterval, TitleBar,
+    USE_MONITOR_REFRESH_RATE,
 };
 use crate::utils::{find_in_path, is_executable_file};
 use anyhow::Context;
@@ -540,6 +540,8 @@ fn command_key_value(command_key: CommandKey, ctrl_for_edit_shortcuts: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::runners::SYSTEM_RUNNER;
+    use crate::state::QUADRA_RUNNER;
 
     #[test]
     fn only_a_hidden_menu_bar_sets_the_rosemary_menu() {
