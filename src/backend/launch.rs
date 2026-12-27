@@ -1,12 +1,12 @@
 use super::launch_request::StudioTarget;
-use super::runners::Runner;
+use super::runners::{Runner, SYSTEM_RUNNER};
 use super::web_window::{RunningWebWindow, WebWindow};
 use super::{
     cpu_limit, fast_flags, gpus, live_log, mods, paths, prefix, release_channel, roblox, telemetry,
 };
 use crate::state::{
-    AppState, Client, CommandKey, PresentationMode, Renderer, Session, SwapInterval, TitleBar,
-    USE_MONITOR_REFRESH_RATE,
+    AppState, Client, CommandKey, PresentationMode, QUADRA_RUNNER, Renderer, Session, SwapInterval,
+    TitleBar, USE_MONITOR_REFRESH_RATE,
 };
 use crate::utils::{find_in_path, is_executable_file};
 use anyhow::Context;
@@ -56,7 +56,7 @@ pub fn start_roblox(
     if let Some(launch_uri) = launch_uri {
         command.args([PROTOCOL_STRING_ARGUMENT, launch_uri]);
     }
-    command.envs(rosemary_environment(state, Client::Player));
+    command.envs(rosemary_environment(state, Client::Player, runner));
     let web_window = state
         .web_window()
         .then(|| WebWindow::for_prefix(prefix::directory_for(&state.prefix()).as_deref()))
@@ -75,7 +75,7 @@ pub fn start_studio(
     command
         .arg(roblox::app_path(Client::Studio))
         .args(studio_arguments(state, target))
-        .envs(rosemary_environment(state, Client::Studio));
+        .envs(rosemary_environment(state, Client::Studio, runner));
 
     run(state, Client::Studio, runner, command, None)
 }
@@ -335,12 +335,39 @@ fn end_when_quadra_ends(command: &mut Command) {
     }
 }
 
+fn gio_modules_with_tls() -> Option<PathBuf> {
+    const DIRECTORIES: &[&str] = &[
+        "/usr/lib64/gio/modules",
+        "/usr/lib/gio/modules",
+        "/usr/lib/x86_64-linux-gnu/gio/modules",
+        "/usr/lib/aarch64-linux-gnu/gio/modules",
+    ];
+    DIRECTORIES
+        .iter()
+        .map(PathBuf::from)
+        .find(|directory| directory.join("libgiognutls.so").is_file())
+}
+
+fn gio_modules_value(tls_modules: &Path, inherited: Option<&str>) -> String {
+    let mut directories = vec![tls_modules.to_string_lossy().into_owned()];
+    for directory in inherited.unwrap_or_default().split(':') {
+        if !directory.is_empty() && !directories.iter().any(|existing| existing == directory) {
+            directories.push(directory.to_owned());
+        }
+    }
+    directories.join(":")
+}
+
 /// Zero asks Rosemary to detect it.
 fn video_memory_value(megabytes: u32) -> Option<String> {
     (megabytes > 0).then(|| megabytes.to_string())
 }
 
-fn rosemary_environment(state: &AppState, client: Client) -> Vec<(String, String)> {
+fn rosemary_environment(
+    state: &AppState,
+    client: Client,
+    runner: &Runner,
+) -> Vec<(String, String)> {
     let mut environment: Vec<(&str, String)> = Vec::new();
 
     if let Some(prefix_directory) = prefix::directory_for(&state.prefix()) {
@@ -415,6 +442,18 @@ fn rosemary_environment(state: &AppState, client: Client) -> Vec<(String, String
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
         .collect();
+
+    if runner.is_quadra_rosemary()
+        && let Some(tls_modules) = gio_modules_with_tls()
+    {
+        environment.push((
+            GIO_MODULES_VARIABLE.to_owned(),
+            gio_modules_value(
+                &tls_modules,
+                std::env::var(GIO_MODULES_VARIABLE).ok().as_deref(),
+            ),
+        ));
+    }
 
     let user_variables = match client {
         Client::Player => state.environment_variables(),
@@ -514,8 +553,15 @@ mod tests {
         assert_eq!(display_sync_value(true), Some("1"));
     }
 
+    fn quadra_runner() -> Runner {
+        Runner {
+            name: QUADRA_RUNNER.to_owned(),
+            executable: PathBuf::from("/rosemary"),
+        }
+    }
+
     fn sent_to_rosemary(state: &AppState, name: &str) -> Option<String> {
-        rosemary_environment(state, Client::Player)
+        rosemary_environment(state, Client::Player, &quadra_runner())
             .into_iter()
             .rev()
             .find(|(sent_name, _)| sent_name == name)
@@ -534,6 +580,34 @@ mod tests {
 
         state.set_renderer(Renderer::OpenGl);
         assert_eq!(sent_to_rosemary(&state, FAST_MIX), None);
+    }
+
+    #[test]
+    fn gio_modules_put_the_tls_directory_first_and_keep_the_inherited_ones_once() {
+        assert_eq!(
+            gio_modules_value(
+                Path::new("/tls/modules"),
+                Some("/dconf/modules:/dconf/modules")
+            ),
+            "/tls/modules:/dconf/modules"
+        );
+        assert_eq!(
+            gio_modules_value(Path::new("/tls/modules"), None),
+            "/tls/modules"
+        );
+    }
+
+    #[test]
+    fn only_the_quadra_runner_is_sent_the_system_tls_modules() {
+        let state: AppState = gtk::glib::Object::new();
+        let system_runner = Runner {
+            name: SYSTEM_RUNNER.to_owned(),
+            executable: PathBuf::from("/rosemary"),
+        };
+        let sent_to_system = rosemary_environment(&state, Client::Player, &system_runner)
+            .into_iter()
+            .find(|(name, _)| name == GIO_MODULES_VARIABLE);
+        assert!(sent_to_system.is_none());
     }
 
     #[test]

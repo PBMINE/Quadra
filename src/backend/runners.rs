@@ -30,6 +30,12 @@ impl Runner {
         self.name == QUADRA_RUNNER
     }
 
+    pub fn is_quadra_rosemary(&self) -> bool {
+        self.name
+            .strip_prefix(QUADRA_RUNNER)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    }
+
     pub fn with_current_executable(self) -> Self {
         if self.is_quadra() {
             Self {
