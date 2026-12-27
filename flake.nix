@@ -114,8 +114,10 @@
             targetPkgs =
               pkgs: with pkgs; [
                 alsa-lib
+                at-spi2-core
                 curl
                 dbus
+                fontconfig
                 glib-networking
                 libdecor
                 libdrm
@@ -140,6 +142,7 @@
               ];
             extraPreBwrapCmds = ''
               export QUADRA_FHS_LAUNCHER="$(${pkgs.coreutils}/bin/realpath --no-symlinks "$0")"
+              export FONTCONFIG_FILE="${pkgs.fontconfig}/etc/fonts/fonts.conf"
             '';
             runScript = "${unwrapped}/bin/quadra";
             extraInstallCommands = ''
